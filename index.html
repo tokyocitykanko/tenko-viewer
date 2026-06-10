@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>出勤予定</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo, sans-serif;
+    background: #eef2f7;
+    color: #111827;
+    min-height: 100vh;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 20px 14px 40px;
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { width: 100%; max-width: 420px; }
+  .card {
+    background: #fff;
+    border-radius: 18px;
+    border-top: 6px solid #10b981;
+    box-shadow: 0 10px 30px -10px rgba(16,24,40,0.18);
+    overflow: hidden;
+  }
+  .head { padding: 22px 22px 16px; text-align: center; }
+  .head .ttl { font-size: 13px; color: #6b7280; letter-spacing: 0.1em; margin-bottom: 6px; }
+  .head .name { font-size: 28px; font-weight: 800; }
+  .head .date {
+    display: inline-flex; align-items: baseline; gap: 8px;
+    margin-top: 10px; font-size: 20px; font-weight: 700;
+  }
+  .head .rel {
+    font-size: 13px; font-weight: 700; color: #dc2626;
+    background: #fef2f2; border-radius: 999px; padding: 3px 10px;
+  }
+  .shift { border-top: 8px solid #f1f5f9; padding: 18px 22px; }
+  .shift .badge {
+    display: inline-block; font-size: 14px; font-weight: 800; color: #fff;
+    border-radius: 8px; padding: 4px 12px; margin-bottom: 14px;
+  }
+  .badge.am { background: #2563eb; }
+  .badge.pm { background: #d97706; }
+  .badge.single { background: #10b981; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+  .field .label { font-size: 12px; color: #9ca3af; letter-spacing: 0.06em; margin-bottom: 3px; }
+  .field .val { font-size: 22px; font-weight: 700; word-break: break-all; line-height: 1.2; }
+  .times { display: flex; gap: 10px; }
+  .t { flex: 1; border-radius: 12px; padding: 14px 10px; text-align: center; }
+  .t .label { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+  .t .val { font-size: 30px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .t-out { background: #fffbeb; } .t-out .label { color: #b45309; } .t-out .val { color: #92400e; }
+  .t-dep { background: #eff6ff; } .t-dep .label { color: #2563eb; } .t-dep .val { color: #1e40af; }
+  .foot { text-align: center; font-size: 12px; color: #9ca3af; margin-top: 16px; line-height: 1.6; }
+  .err {
+    background: #fff; border-radius: 16px; padding: 30px 22px; text-align: center;
+    box-shadow: 0 10px 30px -10px rgba(16,24,40,0.18);
+  }
+  .err .em { font-size: 40px; margin-bottom: 12px; }
+  .err .msg { font-size: 16px; color: #374151; line-height: 1.7; }
+</style>
+</head>
+<body>
+  <div class="wrap" id="app"></div>
+
+<script>
+  // URLの「#」以降に入った勤務情報を読み解いて表示する。データはサーバーに送られず、この端末の中だけで処理される。
+  function decodePayload() {
+    const raw = (location.hash || "").replace(/^#/, "");
+    if (!raw) return null;
+    try {
+      const b64 = raw.replace(/-/g, "+").replace(/_/g, "/");
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      const json = new TextDecoder().decode(bytes);
+      return JSON.parse(json);
+    } catch (e) {
+      return undefined; // 解析失敗
+    }
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, m => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[m]));
+  }
+
+  function renderError(msg) {
+    document.getElementById("app").innerHTML =
+      '<div class="err"><div class="em">📭</div><div class="msg">' + msg + '</div></div>';
+  }
+
+  function render(data) {
+    const shifts = Array.isArray(data.s) ? data.s : [];
+    const single = shifts.length <= 1;
+    let shiftHtml = "";
+    shifts.forEach(function (w, idx) {
+      const period = w.p || "";
+      const cls = period.indexOf("午前") >= 0 ? "am" : period.indexOf("午後") >= 0 ? "pm" : "single";
+      const badgeLabel = single ? (period || "勤務") : (idx + 1) + "　" + period;
+      shiftHtml +=
+        '<div class="shift">' +
+          '<span class="badge ' + (single ? "single" : cls) + '">' + esc(badgeLabel) + '</span>' +
+          '<div class="grid">' +
+            '<div class="field"><div class="label">乗務車両</div><div class="val">' + esc(w.v || "-") + '</div></div>' +
+            '<div class="field"><div class="label">仕業内容</div><div class="val">' + esc(w.a || "-") + '</div></div>' +
+          '</div>' +
+          '<div class="times">' +
+            '<div class="t t-out"><div class="label">出勤時間</div><div class="val">' + esc(w.i || "--:--") + '</div></div>' +
+            '<div class="t t-dep"><div class="label">出庫時間</div><div class="val">' + esc(w.o || "--:--") + '</div></div>' +
+          '</div>' +
+        '</div>';
+    });
+
+    const relHtml = data.r ? '<span class="rel">' + esc(data.r) + '</span>' : "";
+
+    document.getElementById("app").innerHTML =
+      '<div class="card">' +
+        '<div class="head">' +
+          '<div class="ttl">出勤予定</div>' +
+          '<div class="name">' + esc(data.n || "") + '</div>' +
+          '<div class="date">' + relHtml + '<span>' + esc(data.d || "") + '</span></div>' +
+        '</div>' +
+        shiftHtml +
+      '</div>' +
+      '<div class="foot">この画面をスクリーンショットで保存してください</div>';
+  }
+
+  const data = decodePayload();
+  if (data === null) {
+    renderError("表示する勤務情報がありません。<br>点呼画面のQRコードを読み取ってください。");
+  } else if (data === undefined || !data.n) {
+    renderError("勤務情報を読み取れませんでした。<br>QRコードをもう一度読み取ってください。");
+  } else {
+    render(data);
+  }
+</script>
+</body>
+</html>
